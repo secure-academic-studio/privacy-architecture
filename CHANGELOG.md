@@ -2,6 +2,35 @@
 
 Notable updates to this repository — corrections, re-verifications against production, and additions. See [Keeping this in sync](./README.md#keeping-this-in-sync) for why this file exists.
 
+## 2026-12-02
+
+### Changed — word times come from our own word-timing service, not from the Chirp pass
+
+**What changed in production.** The Transcriber used to obtain word-level start times through an optional timestamp pass that called Google Cloud's Chirp speech model. That pass has been replaced by a separate, single-purpose Cloud Run service in europe-west3, the word-timing service. It runs an open speech-recognition model (NVIDIA Parakeet TDT 0.6B v3, int8 export) that is part of its own container image, and it makes no call to any external speech API. The Transcriber worker sends it an object name and the job ID, never bytes, and gets back the recognised words with their start times, which it aligns to Gemini's text. The service reads the audio itself, under its own identity: Storage Object Viewer, limited by an IAM Condition to `pending/`, with no permission to write or delete. Only the Transcriber worker's identity can call it. The audio is decoded in the instance's temporary storage (held in memory by Cloud Run), the directory is removed at the end of every request, and the logs hold the job ID, durations and counts only. If the timing fails, the worker finishes the job with Gemini's text alone.
+
+**What did not change.** Gemini still produces the transcript text and the speaker labels, the processing still runs in the Transcriber worker (europe-west3), and the worker still deletes the audio itself after the job. The deletion layers, the signed upload URLs, the isolated media validator, the Proofreader and the permissions of the backend are as before. No data is sent to NVIDIA or to any other party.
+
+**What this does and does not claim.** The word-timing service has to read the audio to time the words, so it does see it, in memory, for the duration of a request. The claim is narrower: the audio goes to no further recipient, the service holds no write or delete permission on the bucket, and it keeps nothing.
+
+**What this supersedes.** The 2026-10-12 entry below describes the Transcriber worker as letting Gemini (and the optional Chirp timestamp pass) read the audio. That was accurate when written and is left as it stands; it no longer describes production. [`infrastructure/iam-identity-map.md`](./infrastructure/iam-identity-map.md) and version 1.4 of the architecture document ([§2.1](https://secureacademic.com/gdpr-architectural-background/#sec-2-1), [§2.6](https://secureacademic.com/gdpr-architectural-background/#sec-2-6), [§3.1.2](https://secureacademic.com/gdpr-architectural-background/#sec-3-1-2), [§3.1.3](https://secureacademic.com/gdpr-architectural-background/#sec-3-1-3)) now state the current position.
+
+**How this was checked.** The IAM bindings of the bucket and the invoker policy of the word-timing service were read in the Google Cloud console on 2026-12-02, and the architecture document was brought in line with them.
+
+### Added
+
+- `remote-workers/word-timer-client.js` — the worker's side of the call to the word-timing service: the EU-region check on its address, the request (an object name and a job ID), and the rule that a timing failure never blocks the transcript.
+- `remote-workers/word-timer-handler.js` — the service's side: the objects it accepts, the removal of its temporary directory on every outcome, and its content-free log lines.
+
+### Changed
+
+- `infrastructure/iam-identity-map.md` — two rows (the Transcriber worker's invoker role on the word-timing service only, and the service's own read-only role on `pending/`), the keys paragraph, a statement of what the design does not claim about the service, and a command to read who may call it.
+- `README.md` — two table rows, and three verification points adjusted or added.
+- `deletion-lifecycle/worker-end-of-job-deletion.js`, `signed-url-flow/issue-upload-url.js` — comments only: they named Chirp as the second reader of the audio, and now name the word-timing service. No code changed.
+
+### Files touched
+
+`infrastructure/iam-identity-map.md`, `README.md`, `deletion-lifecycle/worker-end-of-job-deletion.js`, `signed-url-flow/issue-upload-url.js`, `remote-workers/word-timer-client.js` (new), `remote-workers/word-timer-handler.js` (new), and this file. The `Last verified against production` date was updated on the three files whose text changed and is 2026-12-02 on the two new ones.
+
 ## 2026-10-17
 
 ### Changed — the backend's service-account key was replaced

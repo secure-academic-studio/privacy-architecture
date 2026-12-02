@@ -1,7 +1,7 @@
 # Least-Privilege Identity Map — Who Can Read What
 
 Substantiates: [§2.6 Least-Privilege Identity Map](https://secureacademic.com/gdpr-architectural-background/#sec-2-6)
-Last verified against production: 2026-10-17
+Last verified against production: 2026-12-02
 
 ## What this is
 
@@ -18,17 +18,21 @@ Service-account e-mail addresses are not listed: they contain the GCP project ID
 | | `roles/aiplatform.user` (project) | Vertex AI calls of the converters |
 | | `roles/iam.serviceAccountTokenCreator` | only on the three invoker identities below (resource level) |
 | **Transcriber worker** | Storage Object User | `pending/`, `results/`, `status/` |
+| | `roles/run.invoker` | only on the word-timing service (resource level) |
+| **Word-timing service** | Storage Object Viewer | `pending/` only |
 | **Proofreader worker** | Storage Object User | `proofread_pending/`, `results/proofread_`, `status/proofread_` |
 | **Media validator** | Storage Object Viewer | `pending/` only |
 | **Three invoker identities** | `roles/run.invoker` on one Cloud Run service each | no storage access |
 
 What the table means in practice: the backend can create and delete upload and result objects, so it can issue upload URLs and run the deletion layers. It holds no permission to read audio, document text or results. The one thing it reads is content-free status markers (job state, error category, token counts).
 
+The word-timing service is, besides the workers and the media validator, an identity that reads audio. It reads the one object it is told to time (the Transcriber worker sends an object name and the job ID, never bytes) under a read-only role limited to `pending/`. It holds no permission to write or delete, and only the Transcriber worker's identity can call it, with an ID token of its own identity (no separate invoker identity or impersonation is involved). Its side of the call is shown in [`../remote-workers/word-timer-handler.js`](../remote-workers/word-timer-handler.js), the worker's side in [`../remote-workers/word-timer-client.js`](../remote-workers/word-timer-client.js).
+
 The prefix restrictions are IAM Conditions, evaluated by Cloud Storage at request time, in the same form as the one shown in [`media-validator-iam.md`](./media-validator-iam.md).
 
 ## Keys
 
-- The workers, the validator and the invoker identities run as identities attached to their Cloud Run services. They hold no keys.
+- The workers, the word-timing service, the validator and the invoker identities run as identities attached to their Cloud Run services. They hold no keys.
 - An enforced organisation policy, `iam.managed.disableServiceAccountKeyCreation`, blocks the creation of new service-account keys.
 - The backend identity is the single exception. It uses a JSON key, stored as a deployment secret. This is why the table says "JSON key held as a deployment secret" and not "no keys".
 - The current key was issued on 2026-10-17, after the policy was enforced. To make that possible, the policy was suspended for the one project concerned for about four minutes (20:47–20:51 CEST) and restored immediately afterwards; no other project or identity was affected. The previous key, created before the policy was enforced, was disabled on 2026-10-17 and deleted on 2026-10-17.
@@ -43,6 +47,8 @@ Cloud Storage data-access audit logging (admin read, data read, data write) is e
 The design means that a leaked credential, a database or filesystem backup, or a copy of the backend's environment cannot read stored user material.
 
 It does not make the backend irrelevant. A full compromise of the running backend could still misuse what it legitimately does: relay time-limited result-download URLs for job IDs it knows, create or delete objects within the permitted prefixes, spend Vertex AI quota, or alter the JavaScript served to browsers. The precise claim is "cannot read stored material", not "cannot be attacked".
+
+Nor does it mean that no component sees the audio. The word-timing service has to read the audio to time the words, so it sees it, in memory, for the duration of a request. The claim is narrower: the audio goes to no further recipient (the speech model is part of the service's container image and no external speech API is called), the service holds no write or delete permission on the bucket, and it keeps nothing.
 
 A related disclosed limit: the old in-backend processing code still exists behind two environment flags, both unset in production. See [`../fail-closed-modes/`](../fail-closed-modes/).
 
@@ -67,5 +73,11 @@ gcloud projects get-iam-policy YOUR_PROJECT_ID --format=json
 ```
 
 (look for `auditConfigs` with `service: storage.googleapis.com`).
+
+Who may call the word-timing service can be read with the command below. The `roles/run.invoker` binding should list one member, the Transcriber worker's identity:
+
+```sh
+gcloud run services get-iam-policy sas-transcriber-word-timer --region=europe-west3 --project=YOUR_PROJECT_ID
+```
 
 We are not able to grant external read access to our own project, for the same reasons stated in [`gcp-organization-policy.md`](./gcp-organization-policy.md). If you believe any value here is stale, please see the main [README](../README.md#reporting-a-discrepancy).

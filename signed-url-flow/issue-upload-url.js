@@ -5,10 +5,12 @@
 // ============================================================================
 // Substantiates: https://secureacademic.com/gdpr-architectural-background/#sec-3-1
 //                https://secureacademic.com/gdpr-architectural-background/#sec-5-3
-// Last verified against production: 2026-10-12
+// Last verified against production: 2026-12-02
 // See CHANGELOG.md (2026-10-12) for the second correction to the framing of
 // this file's central claim: the backend's own read access has since been
 // removed, not merely documented.
+// CHANGELOG.md (2026-12-02): the comment below now names the word-timing
+// service among the readers of the audio. No code changed.
 //
 // WHAT THIS DOES
 // The typical upload flow has the client send a file to the application's
@@ -25,12 +27,15 @@
 // `storage.objects.create` and `storage.objects.delete` on the upload and
 // result prefixes (see ../infrastructure/iam-identity-map.md): it can create
 // and delete objects there, but it cannot read or list them. The backend
-// never opens an upload. Audio is read by the Transcriber worker and by the
-// media validator, and document text by the Proofreader worker, each inside
-// Google Cloud under its own identity:
+// never opens an upload. Audio is read by the Transcriber worker, by the
+// word-timing service it calls and by the media validator, and document text
+// by the Proofreader worker, each inside Google Cloud under its own identity:
 //
-//   - Transcriber worker (Gemini and Chirp read the audio from its gs:// URI):
+//   - Transcriber worker (Gemini reads the audio from its gs:// URI):
 //     https://secureacademic.com/gdpr-architectural-background/#sec-3-1-2
+//   - Word-timing service (reads the audio to time the words; read-only,
+//     limited to pending/, no write or delete):
+//     https://secureacademic.com/gdpr-architectural-background/#sec-3-1-3
 //   - Media validator (a bounded byte range, a verdict back, never bytes):
 //     https://secureacademic.com/gdpr-architectural-background/#sec-3-1-1
 //   - Proofreader worker (downloads the tokenised text into memory, deletes

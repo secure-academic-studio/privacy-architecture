@@ -6,9 +6,11 @@
 // Substantiates: https://secureacademic.com/gdpr-architectural-background/#sec-3-2
 //                https://secureacademic.com/gdpr-architectural-background/#sec-3-1-2
 //                https://secureacademic.com/gdpr-architectural-background/#sec-5-4
-// Last verified against production: 2026-10-12
+// Last verified against production: 2026-12-02
 // Renamed from `finally-block-deletion.js`; see CHANGELOG.md (2026-10-12) for
 // why the old name and the old description no longer fit.
+// CHANGELOG.md (2026-12-02): only the description of what reads the audio
+// changed; no code changed.
 //
 // WHAT THIS DOES
 // The AI processing no longer runs in the main backend. Each application's
@@ -29,9 +31,11 @@
 // later by Layer 3 or Layer 4, which treat the resulting 404 as success.
 //
 // TWO VARIANTS, AND WHY THEY DIFFER
-// Transcriber: Gemini (and the optional Chirp timestamp pass) read the audio
-// straight from its gs:// URI, so the worker never holds the bytes. It
-// deletes the audio after both have finished, right after the final status.
+// Transcriber: Gemini reads the audio straight from its gs:// URI, and so does
+// the word-timing service (a separate Cloud Run service with a read-only role,
+// see ../remote-workers/word-timer-client.js), so the worker never holds the
+// bytes. It deletes the audio after both have finished, right after the final
+// status.
 // Proofreader: the worker must read the text itself to split it across
 // parallel AI calls. It downloads the input into memory, deletes the object
 // at once (the earliest possible point), and deletes again at the end as a
